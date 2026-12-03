@@ -1,8 +1,11 @@
 'use client';
 
 import {
+  Check,
   ChevronDown,
   ChevronRight,
+  Copy,
+  Download,
   FileText,
   FolderUp,
   Menu,
@@ -32,6 +35,7 @@ import type {
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import { summarizeUploads } from '@/lib/upload-summary';
+import { answerAsText, chatAsMarkdown } from '@/lib/chat-export';
 import {
   DESELECTED_KEY,
   deselectedOf,
@@ -142,6 +146,7 @@ export default function Home() {
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
   const [settings, setSettings] = useState<ChatSettings>(DEFAULT_SETTINGS);
   const [expandedSources, setExpandedSources] = useState<Set<number>>(new Set());
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   // The latest lists, for code that reads them after an await or from a callback made
@@ -678,6 +683,28 @@ export default function Home() {
     setExpandedSources(new Set());
   };
 
+  // Copy one answer to the clipboard; the tick on its button shows for two seconds.
+  const copyAnswer = async (index: number) => {
+    try {
+      await navigator.clipboard.writeText(answerAsText(messages[index]));
+      setCopiedIndex(index);
+      setTimeout(() => setCopiedIndex((current) => (current === index ? null : current)), 2000);
+    } catch {
+      setError('Copying failed. Your browser blocked access to the clipboard.');
+    }
+  };
+
+  // Save the whole chat, with its sources, as a Markdown file in the browser's downloads.
+  const downloadChat = () => {
+    const blob = new Blob([chatAsMarkdown(messages)], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `mba-copilot-chat-${new Date().toISOString().slice(0, 10)}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const toggleSources = (messageIndex: number) => {
     const newExpanded = new Set(expandedSources);
     if (newExpanded.has(messageIndex)) {
@@ -726,7 +753,7 @@ export default function Home() {
     <PasswordGate>
       <div className="flex flex-col h-screen">
         {diagnostics && !diagnostics.ok && <SetupDiagnostics result={diagnostics} />}
-        <div className="flex flex-1 min-h-0 bg-slate-50">
+        <div className="flex flex-1 min-h-0 bg-gradient-to-br from-sky-50 via-indigo-50 to-fuchsia-50">
         {/* Error Banner */}
         {error && (
           <div className="fixed top-0 left-0 right-0 z-50 bg-red-500 text-white px-4 py-2 text-center text-sm">
@@ -748,15 +775,17 @@ export default function Home() {
 
         {/* Sidebar */}
         <aside
-          className="bg-white border-r border-slate-200 flex flex-col overflow-hidden flex-shrink-0 relative"
+          className="bg-white/90 backdrop-blur border-r border-indigo-100 shadow-xl shadow-indigo-100/50 flex flex-col overflow-hidden flex-shrink-0 relative"
           style={{
             width: sidebarOpen ? `${sidebarWidth}px` : '0px',
             transition: isResizing ? 'none' : 'width 0.3s'
           }}
         >
-          <div className="p-4 border-b border-slate-200">
+          <div className="p-4 border-b border-indigo-100">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-semibold text-slate-800">Documents</h2>
+              <h2 className="font-bold text-lg bg-gradient-to-r from-columbia-600 to-fuchsia-600 bg-clip-text text-transparent">
+                Documents
+              </h2>
               <button
                 onClick={() => setSidebarOpen(false)}
                 className="p-1 hover:bg-slate-100 rounded lg:hidden"
@@ -768,12 +797,12 @@ export default function Home() {
             {/* Upload Area */}
             <div
               {...getRootProps()}
-              className={`border-2 border-dashed rounded-lg p-4 text-center cursor-pointer transition-colors
-                ${isDragActive ? 'border-columbia-500 bg-columbia-50' : 'border-slate-300 hover:border-columbia-400 hover:bg-slate-50'}
+              className={`border-2 border-dashed rounded-2xl p-5 text-center cursor-pointer transition-all
+                ${isDragActive ? 'border-fuchsia-500 bg-fuchsia-50 scale-[1.02]' : 'border-indigo-300 bg-gradient-to-br from-sky-50 to-indigo-50 hover:border-fuchsia-400 hover:shadow-md'}
                 ${uploadsOff ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
               <input {...getInputProps()} />
-              <Upload className="w-6 h-6 mx-auto mb-2 text-slate-400" />
+              <Upload className="w-7 h-7 mx-auto mb-2 text-indigo-500" />
               <p className="text-sm text-slate-600">
                 {isDragActive ? 'Drop files here' : 'Drag & drop files'}
               </p>
@@ -792,7 +821,7 @@ export default function Home() {
             <button
               onClick={() => folderInputRef.current?.click()}
               disabled={uploadsOff}
-              className="w-full mt-2 flex items-center justify-center gap-2 px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
+              className="w-full mt-2 flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-colors disabled:opacity-50"
             >
               <FolderUp className="w-4 h-4" />
               Upload Folder
@@ -855,23 +884,23 @@ export default function Home() {
         {/* Main Chat Area */}
         <main className="flex-1 flex flex-col min-w-0">
           {/* Header */}
-          <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex items-center gap-4">
+          <header className="bg-gradient-to-r from-columbia-700 via-indigo-600 to-fuchsia-600 text-white shadow-lg px-4 sm:px-6 py-4 flex items-center gap-4">
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+              className="p-2 hover:bg-white/20 rounded-lg transition-colors"
               title={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
             >
-              <Menu className="w-5 h-5 text-slate-600" />
+              <Menu className="w-5 h-5 text-white" />
             </button>
             <div className="flex-1">
-              <h1 className="text-xl font-semibold text-slate-800">MBA Copilot</h1>
+              <h1 className="text-2xl font-extrabold tracking-tight">MBA Copilot</h1>
               <div className="flex items-center gap-3">
-                <p className="text-sm text-slate-500 hidden sm:block">
+                <p className="text-sm text-white/80 hidden sm:block">
                   Searching {searchScope}
                 </p>
                 {messages.length > 0 && (
                   <div className="hidden sm:flex items-center gap-2">
-                    <div className="w-32 h-2 bg-slate-200 rounded-full overflow-hidden">
+                    <div className="w-32 h-2 bg-white/30 rounded-full overflow-hidden">
                       <div
                         className={`h-full transition-all duration-300 ${
                           tokenStats.percentage > 80
@@ -884,12 +913,12 @@ export default function Home() {
                       />
                     </div>
                     <span
-                      className={`text-xs font-medium ${
+                      className={`text-xs font-semibold ${
                         tokenStats.percentage > 80
-                          ? 'text-red-600'
+                          ? 'text-red-200'
                           : tokenStats.percentage > 50
-                          ? 'text-yellow-600'
-                          : 'text-slate-500'
+                          ? 'text-yellow-200'
+                          : 'text-white/80'
                       }`}
                       title={`${tokenStats.totalTokens.toLocaleString()} / ${tokenStats.contextLimit.toLocaleString()} tokens`}
                     >
@@ -900,18 +929,26 @@ export default function Home() {
               </div>
             </div>
             <button
+              onClick={downloadChat}
+              disabled={messages.length === 0}
+              className="p-2 hover:bg-white/20 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Download this chat"
+            >
+              <Download className="w-5 h-5 text-white" />
+            </button>
+            <button
               onClick={handleNewChat}
-              className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+              className="p-2 hover:bg-white/20 rounded-lg transition-colors"
               title="New Chat"
             >
-              <MessageSquarePlus className="w-5 h-5 text-slate-600" />
+              <MessageSquarePlus className="w-5 h-5 text-white" />
             </button>
             <button
               onClick={() => setSettingsOpen(true)}
-              className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+              className="p-2 hover:bg-white/20 rounded-lg transition-colors"
               title="Settings"
             >
-              <Settings className="w-5 h-5 text-slate-600" />
+              <Settings className="w-5 h-5 text-white" />
             </button>
           </header>
 
@@ -919,8 +956,10 @@ export default function Home() {
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             {messages.length === 0 ? (
               <div className="max-w-2xl mx-auto text-center py-8 sm:py-12">
-                <Sparkles className="w-12 h-12 mx-auto mb-4 text-columbia-500" />
-                <h2 className="text-2xl font-semibold text-slate-800 mb-2">
+                <div className="w-20 h-20 mx-auto mb-5 rounded-3xl bg-gradient-to-br from-columbia-500 via-indigo-500 to-fuchsia-500 flex items-center justify-center shadow-xl shadow-indigo-300/50 rotate-3">
+                  <Sparkles className="w-10 h-10 text-white" />
+                </div>
+                <h2 className="text-4xl font-extrabold mb-3 bg-gradient-to-r from-columbia-600 via-indigo-600 to-fuchsia-600 bg-clip-text text-transparent">
                   Welcome to MBA Copilot
                 </h2>
                 <p className="text-slate-600 mb-8">
@@ -932,7 +971,7 @@ export default function Home() {
                     <button
                       key={i}
                       onClick={() => setInput(q)}
-                      className="p-3 text-left text-sm text-slate-600 bg-white border border-slate-200 rounded-lg hover:border-columbia-400 hover:bg-columbia-50 transition-colors"
+                      className="p-4 text-left text-sm font-medium text-slate-700 bg-white border-2 border-transparent rounded-2xl shadow-md hover:border-fuchsia-300 hover:shadow-lg hover:-translate-y-0.5 transition-all"
                     >
                       {q}
                     </button>
@@ -949,9 +988,9 @@ export default function Home() {
                     <div
                       className={`max-w-[90%] sm:max-w-[85%] ${
                         msg.role === 'user'
-                          ? 'bg-columbia-600 text-white'
-                          : 'bg-white border border-slate-200'
-                      } rounded-2xl px-4 py-3 shadow-sm`}
+                          ? 'bg-gradient-to-br from-columbia-600 to-fuchsia-600 text-white shadow-lg shadow-indigo-300/50'
+                          : 'bg-white border border-indigo-100 shadow-md'
+                      } rounded-3xl px-5 py-4`}
                     >
                       <div
                         className={`markdown-content ${
@@ -960,6 +999,25 @@ export default function Home() {
                       >
                         <ReactMarkdown>{msg.content}</ReactMarkdown>
                       </div>
+                      {msg.role === 'assistant' && (
+                        <button
+                          onClick={() => copyAnswer(i)}
+                          className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-fuchsia-600 transition-colors"
+                          title="Copy this answer"
+                        >
+                          {copiedIndex === i ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-green-600" />
+                              <span className="text-green-600">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              Copy
+                            </>
+                          )}
+                        </button>
+                      )}
                       {msg.sources && msg.sources.length > 0 && (
                         <div className="mt-4 pt-4 border-t border-slate-200">
                           <button
@@ -1029,7 +1087,7 @@ export default function Home() {
           </div>
 
           {/* Input */}
-          <div className="border-t border-slate-200 bg-white p-4">
+          <div className="border-t border-indigo-100 bg-white/80 backdrop-blur p-4">
             <form onSubmit={handleSubmit} className="max-w-3xl mx-auto flex gap-3">
               <input
                 type="text"
@@ -1044,13 +1102,13 @@ export default function Home() {
                         ? 'No documents ticked: tick one in the sidebar to search it...'
                         : `Ask about ${searchScope}...`
                 }
-                className="flex-1 px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-columbia-500 focus:border-transparent transition-shadow"
+                className="flex-1 px-5 py-3 border-2 border-indigo-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-fuchsia-200 focus:border-fuchsia-400 transition-shadow"
                 disabled={isLoading}
               />
               <button
                 type="submit"
                 disabled={!input.trim() || isLoading || !documentsLoaded}
-                className="px-4 py-3 bg-columbia-600 text-white rounded-xl hover:bg-columbia-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="px-5 py-3 bg-gradient-to-r from-columbia-600 to-fuchsia-600 text-white rounded-2xl shadow-lg shadow-indigo-300/50 hover:brightness-110 hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 transition-all"
                 title={documentsLoaded ? 'Send message' : 'Waiting for your documents to load'}
               >
                 <Send className="w-5 h-5" />
